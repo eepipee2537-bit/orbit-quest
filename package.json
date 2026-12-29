@@ -1,0 +1,1 @@
+{"name":"orbit-quest","version":"0.1.0","private":true,"description":"Solar system educational space economy board game","scripts":{"start":"node server.js","test":"node test.js"},"engines":{"node":">=18"}}
