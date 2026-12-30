@@ -48,7 +48,7 @@ function makeRoom(pin){return {pin,version:0,status:'lobby',phase:'lobby',player
 function log(s,t){s.log.unshift(t);s.log=s.log.slice(0,45)}
 function player(s,id){return s.players.find(p=>p.id===id)}
 const active=s=>player(s,s.order[s.turn]);const isTurn=(s,id)=>s.status==='playing'&&active(s)?.id===id;
-function add(s,id,name){if(s.status!=='lobby')throw Error('เกมเริ่มแล้ว');if(s.players.length>=20)throw Error('ห้องเต็ม 20 คน');name=String(name||'').trim().slice(0,24);if(!name)throw Error('กรุณาระบุชื่อ');if(s.players.some(p=>p.name===name))throw Error('ชื่อนี้ถูกใช้แล้ว');let index=s.players.length;s.players.push({id,name,color:COLORS[index],index,coins:START,pos:0,initial:null,bot:false});log(s,name+' เข้าร่วมห้อง');s.version++;return player(s,id)}
+function add(s,id,name){if(s.status!=='lobby')throw Error('เกมเริ่มแล้ว');if(s.players.length>=20)throw Error('ห้องเต็ม 20 คน');name=String(name||'').trim().slice(0,24);if(!name)throw Error('กรุณาระบุชื่อ');if(s.players.some(p=>p.name===name))throw Error('ชื่อนี้ถูกใช้แล้ว');let index=COLORS.findIndex((_,i)=>!s.players.some(p=>p.index===i));s.players.push({id,name,color:COLORS[index],index,coins:START,pos:0,initial:null,bot:false});log(s,name+' เข้าร่วมห้อง');s.version++;return player(s,id)}
 function bump(s){s.version++;return s}
 function setPhase(s,phase,seconds=35){s.phase=phase;s.deadline=Date.now()+seconds*1000}
 function checkWin(s){if(s.status==='finished')return true;const win=s.players.find(p=>p.coins>=TARGET);if(win){s.winner=win.id;s.status='finished';s.phase='finished';s.deadline=0;s.question=null;s.pending=null;log(s,win.name+' ชนะด้วย '+win.coins+' เหรียญ!');return true}return false}
@@ -73,8 +73,8 @@ function land(s,p){if(checkWin(s))return;let t=CELLS[p.pos], prop=s.properties[p
 }
 function move(s,p,steps){let raw=p.pos+steps;if(raw>=32)credit(s,p,50,'ผ่านจุดปล่อยยาน');p.pos=(raw+32)%32}
 function action(s,id,a,host=false){if(!a||typeof a.type!=='string')throw Error('คำสั่งไม่ถูกต้อง');
- let p=player(s,id);if(a.type==='start'){if(!host)throw Error('ครูเท่านั้น');start(s);return bump(s)}
- if(a.type==='skip'){if(!host)throw Error('ครูเท่านั้น');expire(s,true);return bump(s)}
+ let p=player(s,id);if(a.type==='start'){if(!host)throw Error('เจ้าของห้องเท่านั้น');start(s);return bump(s)}
+ if(a.type==='skip'){if(!host)throw Error('เจ้าของห้องเท่านั้น');expire(s,true);return bump(s)}
  if(s.status==='ordering'&&a.type==='initial'){if(!p||p.initial!==null)throw Error('ทอยแล้ว');p.initial=dice();log(s,p.name+' ทอยได้ '+p.initial);orderDone(s);return bump(s)}
  if(!p||!isTurn(s,id))throw Error('ยังไม่ใช่ตาของคุณ');
  switch(a.type){
