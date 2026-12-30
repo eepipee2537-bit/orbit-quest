@@ -43,17 +43,22 @@ const Q=[
 ];
 const LUCK=[['ค้นพบแร่หายาก',70],['ได้รับทุนวิจัย',50],['ช่วยยานขนส่งสำเร็จ',40],['แผงโซลาร์เสียหาย',-30],['รังสีอวกาศทำให้อุปกรณ์เสียหาย',-40],['เก็บตัวอย่างดาวหางสำเร็จ',60],['แลกเปลี่ยนข้อมูลกับสถานีวิจัย',30],['ซ่อมเครื่องยนต์ฉุกเฉิน',-20]];
 const pick=a=>a[Math.floor(Math.random()*a.length)], dice=()=>1+Math.floor(Math.random()*6), clone=x=>JSON.parse(JSON.stringify(x));
+const CHARGE_MS=1600,BASE_DOUBLE=1/6,MAX_DOUBLE=.75;
+const randomTarget=()=>Math.round((.22+Math.random()*.60)*100)/100;
+function chargeChance(power,target){const d=Math.abs(Math.max(0,Math.min(1,power))-target);return BASE_DOUBLE+(MAX_DOUBLE-BASE_DOUBLE)*Math.exp(-Math.pow(d/.085,2))}
+function pair(power,target,charged=false){const chance=charged?chargeChance(power,target):BASE_DOUBLE;let a=dice(),b;if(Math.random()<chance)b=a;else{const others=[1,2,3,4,5,6].filter(n=>n!==a);b=pick(others)}return {dice:[a,b],sum:a+b,double:a===b,chance:Math.round(chance*100),power:Math.round(power*100)}}
+function ensureCharge(s){if(s.phase==='roll'&&!s.charge){s.charge={target:randomTarget(),startedAt:null};return true}return false}
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
-function makeRoom(pin){return {pin,version:0,status:'lobby',phase:'lobby',players:[],properties:{},order:[],turn:0,dice:0,question:null,pending:null,winner:null,deadline:0,log:[],used:[],lastAction:null}}
+function makeRoom(pin){return {pin,version:0,status:'lobby',phase:'lobby',players:[],properties:{},order:[],turn:0,dice:0,question:null,pending:null,winner:null,deadline:0,log:[],used:[],lastAction:null,lastRoll:null,dicePair:[],extraRoll:false,charge:null}}
 function log(s,t){s.log.unshift(t);s.log=s.log.slice(0,45)}
 function player(s,id){return s.players.find(p=>p.id===id)}
 const active=s=>player(s,s.order[s.turn]);const isTurn=(s,id)=>s.status==='playing'&&active(s)?.id===id;
-function add(s,id,name){if(s.status!=='lobby')throw Error('เกมเริ่มแล้ว');if(s.players.length>=20)throw Error('ห้องเต็ม 20 คน');name=String(name||'').trim().slice(0,24);if(!name)throw Error('กรุณาระบุชื่อ');if(s.players.some(p=>p.name===name))throw Error('ชื่อนี้ถูกใช้แล้ว');let index=COLORS.findIndex((_,i)=>!s.players.some(p=>p.index===i));s.players.push({id,name,color:COLORS[index],index,coins:START,pos:0,initial:null,bot:false});log(s,name+' เข้าร่วมห้อง');s.version++;return player(s,id)}
+function add(s,id,name){if(s.status!=='lobby')throw Error('เกมเริ่มแล้ว');if(s.players.length>=4)throw Error('ห้องเต็ม 4 คน');name=String(name||'').trim().slice(0,24);if(!name)throw Error('กรุณาระบุชื่อ');if(s.players.some(p=>p.name===name))throw Error('ชื่อนี้ถูกใช้แล้ว');let index=COLORS.findIndex((_,i)=>!s.players.some(p=>p.index===i));s.players.push({id,name,color:COLORS[index],index,coins:START,pos:0,initial:null,initialDice:null,bot:false});log(s,name+' เข้าร่วมห้อง');s.version++;return player(s,id)}
 function bump(s){s.version++;return s}
-function setPhase(s,phase,seconds=35){s.phase=phase;s.deadline=Date.now()+seconds*1000}
-function checkWin(s){if(s.status==='finished')return true;const win=s.players.find(p=>p.coins>=TARGET);if(win){s.winner=win.id;s.status='finished';s.phase='finished';s.deadline=0;s.question=null;s.pending=null;log(s,win.name+' ชนะด้วย '+win.coins+' เหรียญ!');return true}return false}
+function setPhase(s,phase,seconds=35){s.phase=phase;s.deadline=Date.now()+seconds*1000;s.charge=phase==='roll'?{target:randomTarget(),startedAt:null}:null}
+function checkWin(s){if(s.status==='finished')return true;const win=s.players.find(p=>p.coins>=TARGET);if(win){s.winner=win.id;s.status='finished';s.phase='finished';s.deadline=0;s.question=null;s.pending=null;s.extraRoll=false;s.charge=null;log(s,win.name+' ชนะด้วย '+win.coins+' เหรียญ!');return true}return false}
 function credit(s,p,amount,why){let delta=amount>=0?amount:-Math.min(p.coins,-amount);p.coins+=delta;log(s,p.name+' '+(delta>=0?'+':'')+delta+' เหรียญ • '+why);return delta}
-function advance(s){if(checkWin(s))return;s.question=null;s.pending=null;s.turn=(s.turn+1)%s.order.length;setPhase(s,'roll',45)}
+function advance(s){if(checkWin(s))return;s.question=null;s.pending=null;const extra=s.extraRoll===true;s.extraRoll=false;if(extra){log(s,active(s).name+' ได้สิทธิ์ทอยอีกครั้งจากแต้มคู่')}else{s.turn=(s.turn+1)%s.order.length}setPhase(s,'roll',45)}
 function start(s){if(s.status!=='lobby'||s.players.length<2)throw Error('ต้องมีผู้เล่นอย่างน้อย 2 คน');s.status='ordering';setPhase(s,'initial',45);log(s,'ทอยลูกเต๋าเพื่อเลือกลำดับผู้เล่น')}
 function orderDone(s){if(!s.players.every(p=>p.initial!==null))return;const max=Math.max(...s.players.map(p=>p.initial));let first=pick(s.players.filter(p=>p.initial===max));s.order=[first.id,...shuffle(s.players.filter(p=>p.id!==first.id).map(p=>p.id))];s.status='playing';s.turn=0;setPhase(s,'roll',45);log(s,first.name+' ได้เล่นคนแรก')}
 function question(s,p,kind,cell){let remaining=Q.map((_,i)=>i).filter(i=>!s.used.includes(i));if(!remaining.length){s.used=[];remaining=Q.map((_,i)=>i)}let idx=pick(remaining);s.used.push(idx);let item=Q[idx],options=shuffle(item.slice(1,5).map((v,i)=>({v,correct:i===item[5]})));s.question={cell,kind,text:item[0],options:options.map(x=>x.v),correct:options.findIndex(x=>x.correct),reward:kind==='challenge'?70:kind==='question'?50:20};setPhase(s,'question',30)}
@@ -75,10 +80,12 @@ function move(s,p,steps){let raw=p.pos+steps;if(raw>=32)credit(s,p,50,'ผ่า
 function action(s,id,a,host=false){if(!a||typeof a.type!=='string')throw Error('คำสั่งไม่ถูกต้อง');
  let p=player(s,id);if(a.type==='start'){if(!host)throw Error('เจ้าของห้องเท่านั้น');start(s);return bump(s)}
  if(a.type==='skip'){if(!host)throw Error('เจ้าของห้องเท่านั้น');expire(s,true);return bump(s)}
- if(s.status==='ordering'&&a.type==='initial'){if(!p||p.initial!==null)throw Error('ทอยแล้ว');p.initial=dice();log(s,p.name+' ทอยได้ '+p.initial);orderDone(s);return bump(s)}
+ if(s.status==='ordering'&&a.type==='initial'){if(!p||p.initial!==null)throw Error('ทอยแล้ว');const v=pair(0,.5,false);p.initial=v.sum;p.initialDice=v.dice;s.lastRoll={...v,id:p.id,kind:'initial',seq:s.version+1,at:Date.now()};log(s,p.name+' ทอยจัดลำดับ '+v.dice.join(' + ')+' = '+v.sum);orderDone(s);return bump(s)}
  if(!p||!isTurn(s,id))throw Error('ยังไม่ใช่ตาของคุณ');
  switch(a.type){
- case 'roll':if(s.phase!=='roll')throw Error('ยังทอยไม่ได้');s.dice=dice();const from=p.pos;move(s,p,s.dice);s.lastAction={id:p.id,from,to:p.pos,roll:s.dice,seq:s.version+1};log(s,p.name+' ทอยได้ '+s.dice);land(s,p);break;
+ case 'chargeStart':if(s.phase!=='roll')throw Error('ยังทอยไม่ได้');ensureCharge(s);if(s.charge.startedAt!==null)return s;s.charge.startedAt=Date.now();break;
+ case 'roll':{if(s.phase!=='roll')throw Error('ยังทอยไม่ได้');ensureCharge(s);let target=s.charge.target,charged=s.charge.startedAt!==null,power=charged?Math.max(0,Math.min(1,(Date.now()-s.charge.startedAt)/CHARGE_MS)):0;if(p.bot){power=Math.random();charged=true}const v=pair(power,target,charged);s.dice=v.sum;s.dicePair=v.dice;s.extraRoll=v.double;s.lastRoll={...v,id:p.id,kind:'move',seq:s.version+1,at:Date.now(),target:Math.round(target*100)};const from=p.pos;move(s,p,s.dice);s.lastAction={id:p.id,from,to:p.pos,roll:s.dice,seq:s.version+1};log(s,p.name+' ทอยได้ '+v.dice.join(' + ')+' = '+s.dice+(v.double?' • แต้มคู่!':''));land(s,p);break;}
+
  case 'answer':if(s.phase!=='question'||!s.question)throw Error('ไม่มีคำถาม');const q=s.question;if(!Number.isInteger(a.choice)||a.choice<0||a.choice>=q.options.length)throw Error('เลือกคำตอบ');if(a.choice===q.correct){credit(s,p,q.reward,'ตอบถูก');if(checkWin(s))break;if(['build','upgrade'].includes(q.kind)){const level=q.kind==='build'?1:s.properties[q.cell].level+1;if(p.coins>=COST[level]){s.pending={type:q.kind,cell:q.cell,level,cost:COST[level]};s.question=null;setPhase(s,'decision',30);break}}}else log(s,p.name+' ตอบผิด • '+q.options[q.correct]);advance(s);break;
  case 'luck':if(s.phase!=='luck')throw Error('ไม่มีบัตรเสี่ยงดวง');const card=pick(LUCK);credit(s,p,card[1],card[0]);advance(s);break;
  case 'decision':if(s.phase!=='decision'||!s.pending)throw Error('ไม่มีข้อเสนอ');let d=s.pending;if(a.accept===true){if(p.coins<d.cost)throw Error('เหรียญไม่พอ');if(d.type==='takeover'){let current=s.properties[d.cell];if(!current||current.level===3||current.owner!==d.owner)throw Error('ซื้อไม่ได้');let prev=player(s,d.owner);p.coins-=d.cost;prev.coins+=d.cost;s.properties[d.cell]={owner:p.id,level:current.level};log(s,p.name+' ซื้อฐาน '+CELLS[d.cell].name+' จาก '+prev.name+' '+d.cost+' เหรียญ')}else{p.coins-=d.cost;s.properties[d.cell]={owner:p.id,level:d.level};log(s,p.name+' '+(d.type==='build'?'สร้าง':'อัปเกรด')+' '+CELLS[d.cell].name+' Lv.'+d.level+' −'+d.cost+' เหรียญ')}}advance(s);break;
@@ -86,7 +93,7 @@ function action(s,id,a,host=false){if(!a||typeof a.type!=='string')throw Error('
  }
  return bump(s)
 }
-function expire(s,force=false){if(!force&&(!s.deadline||Date.now()<s.deadline))return false;if(s.status==='ordering'){s.players.forEach(p=>{if(p.initial===null)p.initial=dice()});orderDone(s);bump(s);return true}if(s.status==='playing'){let p=active(s);if(p)log(s,p.name+' หมดเวลา / ข้ามตา');advance(s);bump(s);return true}return false}
+function expire(s,force=false){if(!force&&(!s.deadline||Date.now()<s.deadline))return false;if(s.status==='ordering'){s.players.forEach(p=>{if(p.initial===null){let v=pair(0,.5,false);p.initial=v.sum;p.initialDice=v.dice}});orderDone(s);bump(s);return true}if(s.status==='playing'){let p=active(s);if(p)log(s,p.name+' หมดเวลา / ข้ามตา');advance(s);bump(s);return true}return false}
 function state(s,id,host=false){let x=clone(s);delete x.used;if(x.question){delete x.question.correct;if(!host&&!isTurn(s,id)){x.question={kind:x.question.kind,text:'ผู้เล่นกำลังตอบคำถาม',options:[],reward:x.question.reward}}}if(!host&&!isTurn(s,id))x.pending=null;x.you=id;x.host=host;return x}
-return {COLORS,PLANETS,CELLS,COST,FEE,BUY,START,TARGET,Q,LUCK,makeRoom,add,action,state,active,expire,dice,checkWin};
+return {COLORS,PLANETS,CELLS,COST,FEE,BUY,START,TARGET,Q,LUCK,makeRoom,add,action,state,active,expire,dice,checkWin,CHARGE_MS,chargeChance,pair,ensureCharge};
 });
